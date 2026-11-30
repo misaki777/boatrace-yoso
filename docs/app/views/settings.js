@@ -5,7 +5,7 @@ import { fmtMonthDayWeek, fmtClock } from '../time.js';
 import { betTypeLabel, fmtNumber } from '../format.js';
 import { tabbar, ICONS } from '../parts.js';
 import { CONSTANTS, defaultSettings, sameSettings } from '../strategy.js';
-import { getSettings, getDisplay, getWorkerConfig, validWorkerUrl } from '../settings.js';
+import { getSettings, getDisplay, getWorkerConfig, validWorkerUrl, TRI5_THRESHOLDS } from '../settings.js';
 import { describeSettings } from '../odds-ui.js';
 import { evRankBadge } from '../odds-ui.js';
 
@@ -166,6 +166,10 @@ function displayCard() {
     <div class="set-group">
       <div class="set-label">確率上位に出す券種</div>
       <div class="multi multi--plain" role="group" aria-label="確率上位に出す券種">${CONSTANTS.bet_type_order.map((bt) => html`<button aria-pressed="${String(d.rank_types.includes(bt))}" data-action="toggle-ranktype" data-value="${bt}">${betTypeLabel(bt)}</button>`)}</div>
+    </div>
+    <div class="set-group">
+      <div class="set-label">3連単の上位5点に印を付ける <small>どれかが当たる確率がこれ以上のレース(ホームの一覧)</small></div>
+      <div class="choice choice--fill" role="radiogroup" aria-label="印を付ける確率">${TRI5_THRESHOLDS.map((v) => choiceButton({ action: 'set-tri5-th', value: String(v), checked: d.tri5_th === v, label: `${Math.round(v * 100)}%以上` }))}</div>
     </div>
   </section>`;
 }

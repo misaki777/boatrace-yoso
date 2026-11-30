@@ -29,6 +29,7 @@ export const session = {
   scrollToStadium: null, // S1 場ごとで、描画後にスクロールする場番号
   manualMode: {},
   betUnselected: {}, // race_id -> 買い目合計から外した '券種:組合せ'
+  winRec: null, // レース画面の「単勝を記録」の入力中の値 { raceId, entry, amount, error }
   focusStadium: null, // S1 場で絞る: 場番号
   perfTab: 'live', // S3: live / backtest // race_id -> 推奨の行に手入力の欄を出しているか
   settingsUi: { editingKey: false, showKey: false, urlDraft: undefined, flowOpen: false }, // S6 の一時的な状態

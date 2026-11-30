@@ -73,6 +73,13 @@ export function anyHitProb(recommended) {
   return recommended.reduce((sum, b) => sum + (b.prob || 0), 0);
 }
 
+/** 3連単の確率上位5点の確率の合計(どれかが当たる確率)。設定の買い方に関係なく、モデルの上位5点で出す。無ければ null */
+export function trifectaTop5Prob(prediction) {
+  const list = prediction && prediction.picks && prediction.picks.trifecta;
+  if (!Array.isArray(list) || list.length < 5) return null;
+  return list.slice().sort((a, b) => (b.prob || 0) - (a.prob || 0)).slice(0, 5).reduce((sum, b) => sum + (b.prob || 0), 0);
+}
+
 /** race_id 'YYYYMMDD-SS-RR' を分解する */
 export function parseRaceId(raceId) {
   const m = /^(\d{8})-(\d{2})-(\d{2})$/.exec(raceId || '');

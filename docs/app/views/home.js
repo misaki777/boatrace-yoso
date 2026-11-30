@@ -3,7 +3,7 @@ import { html, raw, cls } from '../html.js';
 import { fmtClock, fmtMonthDayWeek, fmtUpdated, minutesUntil, nowMs } from '../time.js';
 import { pctInt, fmtYen, fmtRoiMarked, roiClass, fmtNumber, DAY_STATUS_LABELS, confidenceLevel, strategyLabel } from '../format.js';
 import { boat, orderCombo, conf, gradeChip, raceSubText, tabbar, reloadButton, disclaimer, emptyBox } from '../parts.js';
-import { raceStatus, favoriteBoat, outcomeKind, allRaces, stadiumStats, closeMs } from '../model.js';
+import { raceStatus, favoriteBoat, outcomeKind, allRaces, stadiumStats, closeMs, trifectaTop5Prob } from '../model.js';
 import { raceRecommendation, dayHasOdds, evRankBadge, bestRank } from '../odds-ui.js';
 import { getSettings, isCustomSettings, getDisplay } from '../settings.js';
 import { isDefaultSelection } from '../strategy.js';
@@ -76,8 +76,15 @@ function favBands(day) {
   </div>`;
 }
 
+/** 3連単の上位5点の合計確率がしきい値以上なら印(チップ)。未満なら出さない */
+function tri5Chip(prediction, th) {
+  const p = trifectaTop5Prob(prediction);
+  if (p === null || p < th) return '';
+  return html`<span class="chip chip--tri5" title="3連単の上位5点のどれかが当たる確率">5点 ${pctInt(p)}%</span>`;
+}
+
 /** 締切前の1行 */
-function openRow({ stadium, race }, day) {
+function openRow({ stadium, race }, day, th) {
   const min = minutesUntil(race.closed_at);
   const urgent = min <= 5;
   let time;
@@ -99,7 +106,7 @@ function openRow({ stadium, race }, day) {
     const recs = rec.bets;
     const rank = dayHasOdds(day) && recs.length ? evRankBadge(bestRank(recs), { sm: true }) : '';
     pred = html`<div class="rr-fav">${fav ? boat(fav.entry) : ''}<span class="rr-pwin">${fav ? `${pctInt(fav.p_win)}%` : '—'}</span></div>
-      <div class="rr-meta">${conf(p.confidence)}${recs.length ? html`<span class="chip">${recs.length}点</span>` : html`<span class="chip chip--skip">見送り</span>`}${rank}</div>`;
+      <div class="rr-meta">${conf(p.confidence)}${tri5Chip(p, th)}${recs.length ? html`<span class="chip">${recs.length}点</span>` : html`<span class="chip chip--skip">見送り</span>`}${rank}</div>`;
   }
   return html`<a class="${cls('rcard rcard--row race-row', urgent && 'is-soon')}" href="#/race/${race.race_id}">
     <div class="rr-time">${time}</div>
@@ -157,7 +164,7 @@ function closedRow({ stadium, race }, day) {
 }
 
 /** 締切順の表示 */
-function byDeadline(day, { closedOpen, isToday, filter }) {
+function byDeadline(day, { closedOpen, isToday, filter, th }) {
   const races = allRaces(day).filter(filter);
   // 中止は締切前でも締切済み側。予想なしは締切前に残す
   const upcoming = races.filter((x) => raceStatus(x.race) === 'open');
@@ -168,7 +175,7 @@ function byDeadline(day, { closedOpen, isToday, filter }) {
   const out = [];
   if (upcoming.length) {
     out.push(html`<div class="sechead">締切前 <span class="count">${upcoming.length}R</span>${isCustomSettings() && !isDefaultSelection(getSettings()) ? html`<span class="custom-tag">あなたの設定</span>` : ''}<span class="right">${isToday ? `現在 ${fmtClock(new Date(nowMs()).toISOString())}` : ''}</span></div>`);
-    out.push(html`<div class="rlist list">${upcoming.map((x) => openRow(x, day))}</div>`);
+    out.push(html`<div class="rlist list">${upcoming.map((x) => openRow(x, day, th))}</div>`);
   }
   if (closed.length) {
     const nResult = closed.filter((x) => raceStatus(x.race) === 'result').length;
@@ -248,6 +255,7 @@ function filterRow(display, mode) {
   return html`<div class="filters" role="group" aria-label="絞り込み">
     ${mode === 'deadline' ? chip('kata', '堅いだけ', false) : ''}
     ${mode === 'deadline' ? chip('recommended', '推奨ありだけ', false) : ''}
+    ${mode === 'deadline' ? chip('tri5', `3連単5点 ${Math.round(display.tri5_th * 100)}%以上`, false) : ''}
     ${chip('favorites', hasFav ? '★お気に入り' : '★お気に入り(設定で選ぶ)', !hasFav)}
   </div>`;
 }
@@ -259,17 +267,18 @@ function raceFilter(day, display) {
     if (f.favorites && fav.length && !fav.includes(stadium.stadium_number)) return false;
     if (f.kata && !(race.prediction && confidenceLevel(race.prediction.confidence) === 3)) return false;
     if (f.recommended && !(race.prediction && raceRecommendation(race, day).bets.length)) return false;
+    if (f.tri5 && !(race.prediction && (trifectaTop5Prob(race.prediction) ?? 0) >= display.tri5_th)) return false;
     return true;
   };
 }
 
 /** 場で絞る: 場のタブ + その場の1〜12R(締切前・締切後とも同じ行の形) */
-function focusView(day, { focusStadium, marksOf }) {
+function focusView(day, { focusStadium, marksOf, th }) {
   if (!day.stadiums.length) return emptyBox({ icon: '—', title: 'この日のレースはありません' });
   const st = day.stadiums.find((x) => x.stadium_number === focusStadium) || day.stadiums[0];
   const tabs = html`<div class="stabs" role="tablist" aria-label="場">${day.stadiums.map((x) => html`<button role="tab" data-action="focus-stadium" data-stadium="${x.stadium_number}" aria-selected="${String(x.stadium_number === st.stadium_number)}">${x.stadium_name}</button>`)}</div>`;
   const rows = st.races.map((race) => {
-    const row = raceStatus(race) === 'open' ? openRow({ stadium: st, race }, day) : closedRow({ stadium: st, race }, day);
+    const row = raceStatus(race) === 'open' ? openRow({ stadium: st, race }, day, th) : closedRow({ stadium: st, race }, day);
     const marks = marksOf ? marksOf(race.race_id) : null;
     return marks && Object.keys(marks).length ? raw(String(row).replace('<div class="rr-sub">', '<div class="rr-sub"><span class="markflag" title="自分の印あり">印</span> ')) : row;
   });
@@ -296,7 +305,7 @@ export function homeView({ date, dayInfo, day, isToday, mode, closedOpen, busy, 
       <button role="tab" data-action="set-mode" data-mode="focus" aria-selected="${String(mode === 'focus')}">場で絞る</button>
     </div>
     ${mode === 'focus' ? '' : filterRow(display, mode)}
-    ${mode === 'focus' ? focusView(day, { focusStadium, marksOf }) : mode === 'stadium' ? byStadium(day, { isToday, favoritesOnly: display.filters.favorites && display.favorites.length > 0, favorites: display.favorites }) : byDeadline(day, { closedOpen, isToday, filter: raceFilter(day, display) })}
+    ${mode === 'focus' ? focusView(day, { focusStadium, marksOf, th: display.tri5_th }) : mode === 'stadium' ? byStadium(day, { isToday, favoritesOnly: display.filters.favorites && display.favorites.length > 0, favorites: display.favorites }) : byDeadline(day, { closedOpen, isToday, filter: raceFilter(day, display), th: display.tri5_th })}
     ${dayHasOdds(day) && mode === 'deadline' ? html`<p class="disclaimer">右端の A〜D = そのレースの推奨で最も高い期待値ランク(「–」はオッズ未取得)。締切前のオッズは締切までに変わります。</p>` : ''}
     ${disclaimer()}
     ${tabbar('home')}`;

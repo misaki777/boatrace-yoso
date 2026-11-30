@@ -299,7 +299,7 @@ function renderRace(route) {
     day, found, date: parsed.date, isToday, busy: state.busy,
     banners: statusBanners([dayEntry]),
     prefs: { rankTab: getPref('rankTab', null), playersOpen: getPref('playersOpen', false), rankTypes: getDisplay().rank_types },
-    ui: { rankMore: !!session.rankMore[id], folds, manualMode: session.manualMode, local: local.loaded ? local : null, betUnselected: session.betUnselected, alloc: getAlloc(), raceTitle: `${fmtMonthDay(parsed.date)} ${found.stadium.stadium_name} ${found.race.race_number}R` },
+    ui: { rankMore: !!session.rankMore[id], folds, manualMode: session.manualMode, local: local.loaded ? local : null, winRec: session.winRec, betUnselected: session.betUnselected, alloc: getAlloc(), raceTitle: `${fmtMonthDay(parsed.date)} ${found.stadium.stadium_name} ${found.race.race_number}R` },
   });
 }
 
@@ -858,6 +858,24 @@ document.addEventListener('click', (e) => {
       showToast(`${shown.length}点を記録しました(収支で確認・削除できます)`);
       break;
     }
+    case 'win-record': {
+      // レース画面から単勝を記録する(艇と金額だけ。レースIDは画面のレース)
+      const f = new FormData(el.closest('form'));
+      const race_id = el.dataset.race;
+      const entry = String(f.get('entry') || '');
+      const amount = Number(String(f.get('amount') || '').trim());
+      session.winRec = { raceId: race_id, entry, amount: f.get('amount') || '', error: '' };
+      if (!/^[1-6]$/.test(entry)) session.winRec.error = '買った艇を選んでください';
+      else if (!Number.isInteger(amount) || amount < 100 || amount % 100) session.winRec.error = '金額は100円単位で入れてください';
+      else {
+        session.winRec = { raceId: race_id, entry: '', amount: '', error: '' };
+        addBets([{ id: localdb.newId(), race_id, bet_type: 'win', combination: entry, amount, bought_at: new Date().toISOString(), source: 'self', memo: '', allocation: 'manual' }]);
+        showToast(`単勝 ${entry}号艇 ${amount}円を記録しました`);
+        break;
+      }
+      render();
+      break;
+    }
     case 'ledger-add': {
       const f = new FormData(el.closest('form'));
       const race_id = String(f.get('race_id') || '').trim();
@@ -984,6 +1002,14 @@ function handleSettingsAction(action, el) {
     case 'set-theme': {
       const d = getDisplay();
       d.theme = el.dataset.value;
+      saveDisplay(d);
+      render();
+      showToast('保存しました');
+      return;
+    }
+    case 'set-tri5-th': {
+      const d = getDisplay();
+      d.tri5_th = Number(el.dataset.value);
       saveDisplay(d);
       render();
       showToast('保存しました');

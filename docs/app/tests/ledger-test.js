@@ -2,6 +2,7 @@
 import * as lg from '../ledger.js';
 import * as bs from '../betsum.js';
 import * as an from '../analytics.js';
+import { trifectaTop5Prob } from '../model.js';
 
 const rows = document.getElementById('rows');
 const results = [];
@@ -95,6 +96,17 @@ check('回収率の区間は点の値を含み、同じ入力なら同じ', [gm[
 check('的中率の区間は Wilson(10/40)', gm[0].hitCi.map((x) => Math.round(x * 1000) / 1000), lg.wilson(10, 40).map((x) => Math.round(x * 1000) / 1000));
 check('時間帯の区切り', [an.timeBand(11), an.timeBand(12), an.timeBand(16), an.timeBand(17)], ['〜12時', '12〜17時', '12〜17時', '17時〜']);
 check('古い記録は「不明」、ランク無しは「なし」', [an.evRankKey({}), an.evRankKey({ ev_rank: null }), an.evRankKey({ ev_rank: 'A' }), an.allocationKey({}), an.allocationKey({ allocation: 'top' })], ['不明', 'なし', 'ランクA', '不明', '上位厚め']);
+
+// 単勝の記録(レース画面から記録した分)
+const winRace = { race_id: 'W1', state: 'finished', result: { order: [2, 1, 3], absent_entries: [4], payouts: { win: [{ combination: '2', amount: 340 }], exacta: [], trifecta: [] } } };
+check('単勝 的中: 300円 × 3.4倍', lg.settleBet({ bet_type: 'win', combination: '2', amount: 300 }, winRace), { status: 'hit', payout: 1020 });
+check('単勝 不的中', lg.settleBet({ bet_type: 'win', combination: '1', amount: 100 }, winRace), { status: 'miss', payout: 0 });
+check('単勝 欠場艇は返還', lg.settleBet({ bet_type: 'win', combination: '4', amount: 200 }, winRace), { status: 'refund', payout: 200 });
+
+// 3連単の上位5点の合計確率(並びが確率順でなくても上位5点を取る)
+const tri = [0.05, 0.12, 0.09, 0.08, 0.07, 0.06].map((prob, i) => ({ combination: `c${i}`, prob }));
+check('上位5点の合計 = 0.12+0.09+0.08+0.07+0.06', Math.round(trifectaTop5Prob({ picks: { trifecta: tri } }) * 1000) / 1000, 0.42);
+check('5点に満たない・予想なしは null', [trifectaTop5Prob({ picks: { trifecta: tri.slice(0, 4) } }), trifectaTop5Prob(null)], [null, null]);
 
 const pass = results.filter(Boolean).length;
 const el = document.getElementById('summary');

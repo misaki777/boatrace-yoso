@@ -17,8 +17,9 @@ import {
   RANK_LEGEND, ODDS_NOTE,
 } from '../odds-ui.js';
 import {
-  raceStatus, recommendedOf, outcomeKind, betOutcome, payoutFor, anyHitProb, includesAbsent,
+  raceStatus, recommendedOf, outcomeKind, betOutcome, payoutFor, anyHitProb, includesAbsent, trifectaTop5Prob,
 } from '../model.js';
+import { getDisplay } from '../settings.js';
 
 const TAB_ORDER = ['win', 'exacta', 'trifecta', 'quinella', 'trio', 'place', 'quinella_place'];
 
@@ -85,6 +86,9 @@ function recommendedCard({ race, day, status, rec, ui }) {
   const hint = rec.custom
     ? html`<p class="picks-hint">${describeSettings(rec.settings)}</p>`
     : (isOpen ? html`<p class="picks-hint">投票アプリのオッズが <b>必要オッズ以上</b> なら買い(期待値プラス)</p>` : '');
+  const tri5 = trifectaTop5Prob(race.prediction);
+  const th = getDisplay().tri5_th;
+  const tri5Line = tri5 === null ? '' : html`<p class="picks-hint">3連単の上位5点のどれかが当たる確率 <b>${pctInt(tri5)}%</b>${tri5 >= th ? html` <span class="chip chip--tri5">${Math.round(th * 100)}%以上</span>` : html` <span class="faint">(印は${Math.round(th * 100)}%以上)</span>`}</p>`;
   const notes = [];
   const anyNumbers = rec.hasWorker || rec.manualCount > 0;
   if (hasEv && status !== 'result') notes.push(html`<p class="oddsnote">${ODDS_NOTE}</p>`);
@@ -107,7 +111,7 @@ function recommendedCard({ race, day, status, rec, ui }) {
       ? html`<p class="card__note">既定の推奨は ${rec.defaultRecs.length}点(${rec.defaultRecs[0].combination} ほか)。確率上位の必要オッズも参考に。</p>`
       : (status !== 'result' ? html`<p class="card__note">買う場合は下の「確率上位」の必要オッズを参考に。</p>` : '');
     return html`<section class="card" aria-label="推奨買い目">
-      ${head}${hint}${panel}${box}${defaultNote}${notes}
+      ${head}${hint}${tri5Line}${panel}${box}${defaultNote}${notes}
     </section>`;
   }
 
@@ -151,7 +155,7 @@ function recommendedCard({ race, day, status, rec, ui }) {
     extra.push(html`<div class="manualbar"><button class="manualbtn" data-action="manual-mode" data-race="${race.race_id}" aria-pressed="${String(manualMode)}">${manualMode ? '✓ 手入力を終える' : '✎ オッズを手入力して期待値を見る'}</button>${rec.manualCount ? html`<button class="manualbtn" data-action="manual-clear" data-race="${race.race_id}">手入力を消す(${rec.manualCount}点)</button>` : ''}</div>`);
   }
   return html`<section class="${cls('card', isOpen && 'card--emph')}" aria-label="推奨買い目">
-    ${head}${hint}${panel}
+    ${head}${hint}${tri5Line}${panel}
     <div class="${cls('pick-head', hasEv && 'has-ev')}"><span>組合せ</span><span>確率</span><span>必要オッズ</span>${hasEv ? html`<span>ランク</span>` : ''}</div>
     ${rows}
     ${total}
@@ -199,6 +203,26 @@ function boatsCard({ race }) {
     <div class="card__head"><h2 class="card__title">各艇の確率 ${helpBtn('help.probability')}</h2><span class="right">${right}${p.boats.some((x) => x.reasons && x.reasons.length) ? html` · 根拠 ${helpBtn('help.reasons')}` : ''}</span></div>
     <div class="card__body card__body--flush">${rows}</div>
     <div class="legend"><span>◎○▲△ = 1着確率の1〜4位</span><span>2着内・3着内は %</span>${isPreview ? html`<span>★ = 展示タイム最速</span><span>黄地 = 枠番と違う進入</span>` : ''}</div>
+  </section>`;
+}
+
+/** 単勝を記録(収支に入る)。艇を選んで金額を入れるだけ。form = { raceId, entry, amount, error } */
+function winRecordCard({ race, bets, form }) {
+  const absent = race.result ? race.result.absent_entries || [] : [];
+  const f = form && form.raceId === race.race_id ? form : {};
+  const boats = race.prediction.boats;
+  const done = bets.filter((b) => b.race_id === race.race_id && b.bet_type === 'win');
+  return html`<section class="card" aria-label="単勝を記録">
+    <div class="card__head"><h2 class="card__title">単勝を記録</h2><span class="minetag">端末内</span><span class="right"><a href="#/ledger">収支 ›</a></span></div>
+    <form class="card__body" data-winrec-form onsubmit="return false">
+      <div class="winrec__boats" role="radiogroup" aria-label="買った艇">${boats.map((b) => html`<label class="winrec__boat"><input type="radio" name="entry" value="${b.entry}" ${raw(String(f.entry) === String(b.entry) ? 'checked' : '')} ${raw(absent.includes(b.entry) ? 'disabled' : '')}>${boat(b.entry)}<span class="faint small">${pctInt(b.p_win)}%</span></label>`)}</div>
+      <div class="winrec__row">
+        <div class="field"><label class="field__label" for="wr-amt-${race.race_id}">金額(円・100円単位)</label><input class="input input--mono" id="wr-amt-${race.race_id}" name="amount" inputmode="numeric" placeholder="100" value="${f.amount || ''}"></div>
+        <button type="button" class="btn btn--primary" data-action="win-record" data-race="${race.race_id}">記録する</button>
+      </div>
+      ${f.error ? html`<p class="field__msg" style="display:flex;color:var(--c-danger)" role="alert">⚠ ${f.error}</p>` : ''}
+      ${done.length ? html`<p class="card__note winrec__done">記録済み: ${done.map((b) => `${b.combination}号艇 ${fmtYen(b.amount)}`).join(' · ')}</p>` : ''}
+    </form>
   </section>`;
 }
 
@@ -343,6 +367,7 @@ function predictionBlocks(ctx) {
     recommendedCard({ race, day, status, rec, ui }),
     tenkaiCard(race.prediction),
     boatsCard({ race }),
+    ui.local && status !== 'canceled' ? winRecordCard({ race, bets: ui.local.bets, form: ui.winRec }) : '',
     ui.local ? marksCard({ race, marks: ui.local.marks[race.race_id] || {}, note: ui.local.notes[race.race_id] || '' }) : '',
     rankCard({ race, day, tab: prefs.rankTab || (day.strategy && day.strategy.bet_type), more: ui.rankMore, rec, rankTypes: prefs.rankTypes }),
     playersCard({ race, open: prefs.playersOpen }),

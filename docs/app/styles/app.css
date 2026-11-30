@@ -718,3 +718,16 @@ h2.sechead { font-size: var(--fs-s); }
 .ledger-race__body > a { display: inline-block; padding: 6px var(--sp-3) 6px 0; }
 .ledger-race__body .ledger-row { padding-left: 0; }
 @media (prefers-reduced-motion: reduce) { .ledger-race__chev { transition: none; } }
+
+/* 3連単の上位5点の合計確率がしきい値以上のレースの印(ホーム) */
+.chip--tri5 { background: var(--c-accent-weak); color: var(--c-accent-text); border-color: var(--c-accent); }
+
+/* 単勝を記録(レース画面) */
+.winrec__boats { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.winrec__boat { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; border: 1px solid var(--c-border); border-radius: var(--radius-pill); cursor: pointer; min-height: 44px; }
+.winrec__boat input { margin: 0; }
+.winrec__boat:has(input:checked) { border-color: var(--c-accent); background: var(--c-accent-weak); }
+.winrec__boat:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+.winrec__row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.winrec__row .field { flex: 1 1 120px; }
+.winrec__done { margin-top: 8px; }
