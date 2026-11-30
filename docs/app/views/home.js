@@ -135,7 +135,7 @@ function favPred(race, winner) {
 }
 
 /** 締切後(結果待ち・結果あり・中止)の1行 */
-function closedRow({ stadium, race }, day) {
+function closedRow({ stadium, race }, day, th) {
   const status = raceStatus(race);
   const canceled = status === 'canceled';
   let pred;
@@ -143,7 +143,7 @@ function closedRow({ stadium, race }, day) {
     pred = html`<span class="chip chip--cancel">中止</span><span class="rr-note">返還</span>`;
   } else if (status === 'wait') {
     const recs = race.prediction ? raceRecommendation(race, day).bets : [];
-    pred = html`${favPred(race)}<div class="rr-meta"><span class="chip chip--wait">結果待ち</span><span class="rr-note">${race.prediction ? (recs.length ? `${recs.length}点` : '見送り') : '予想なし'}</span></div>`;
+    pred = html`${favPred(race)}<div class="rr-meta">${race.prediction ? tri5Chip(race.prediction, th) : ''}<span class="chip chip--wait">結果待ち</span><span class="rr-note">${race.prediction ? (recs.length ? `${recs.length}点` : '見送り') : '予想なし'}</span></div>`;
   } else {
     const kind = outcomeKind(race);
     const o = race.result.recommended_outcome;
@@ -154,7 +154,7 @@ function closedRow({ stadium, race }, day) {
     else if (kind === 'miss') meta = html`<span class="res res--miss">不的中</span>`;
     else if (kind === 'skip') meta = html`<span class="chip chip--skip">見送り</span>`;
     else meta = html`<span class="chip chip--none">予想なし</span>`;
-    pred = html`${favPred(race, race.result.order && race.result.order[0])}<div class="rr-result">${orderCombo(race.result.order)}</div><div class="rr-meta">${absent ? html`<span class="rr-note">欠場あり</span>` : ''}${meta}</div>`;
+    pred = html`${favPred(race, race.result.order && race.result.order[0])}<div class="rr-result">${orderCombo(race.result.order)}</div><div class="rr-meta">${absent ? html`<span class="rr-note">欠場あり</span>` : ''}${race.prediction ? tri5Chip(race.prediction, th) : ''}${meta}</div>`;
   }
   return html`<a class="${cls('rcard rcard--row race-row', canceled && 'is-closed', outcomeKind(race) === 'hit' && 'is-hit')}" href="#/race/${race.race_id}">
     <div class="rr-time"><span class="rr-closed">${canceled ? '—' : '済'}</span><span class="rr-clock">${fmtClock(race.closed_at)}</span></div>
@@ -184,7 +184,7 @@ function byDeadline(day, { closedOpen, isToday, filter, th }) {
     const counts = [`結果 ${nResult}`, nWait ? `結果待ち ${nWait}` : '', nCancel ? `中止 ${nCancel}` : ''].filter(Boolean).join(' · ');
     out.push(html`<div class="sechead">締切済み <span class="count">${closed.length}R</span>${open ? html`<span class="right">新しい順</span>` : ''}</div>`);
     if (open) {
-      out.push(html`<div class="rlist list" id="closed-list">${closed.map((x) => closedRow(x, day))}</div>`);
+      out.push(html`<div class="rlist list" id="closed-list">${closed.map((x) => closedRow(x, day, th))}</div>`);
       if (upcoming.length) out.push(html`<button class="more" data-action="toggle-closed" aria-expanded="true" aria-controls="closed-list">締切済みをたたむ<span aria-hidden="true">▲</span></button>`);
     } else {
       out.push(html`<button class="more" data-action="toggle-closed" aria-expanded="false">締切済みのレースを表示(${counts})<span aria-hidden="true">▼</span></button>`);
@@ -195,7 +195,7 @@ function byDeadline(day, { closedOpen, isToday, filter, th }) {
 }
 
 /** 場ごとのマス */
-function raceCell(race, { isNext }) {
+function raceCell(race, { isNext, th }) {
   const status = raceStatus(race);
   const fav = favoriteBoat(race.prediction);
   let text;
@@ -217,12 +217,15 @@ function raceCell(race, { isNext }) {
     soon = isNext && min <= 5;
   }
   const showBadge = fav && status !== 'canceled';
-  return html`<a class="${cls('rcell', done && 'is-done', hit && 'is-hit', isNext && 'is-next', soon && 'is-soon')}" href="#/race/${race.race_id}" aria-label="${race.race_number}R ${text}">
-    <span class="rcell__r">${race.race_number}R</span>${showBadge ? boat(fav.entry, { size: 'sm' }) : ''}<span class="rcell__s">${text}</span></a>`;
+  // 3連単の上位5点の合計確率がしきい値以上なら、マスの下に小さく出す
+  const t5 = status !== 'canceled' && race.prediction ? trifectaTop5Prob(race.prediction) : null;
+  const t5Text = t5 !== null && th !== undefined && t5 >= th ? `5点${pctInt(t5)}%` : '';
+  return html`<a class="${cls('rcell', done && 'is-done', hit && 'is-hit', isNext && 'is-next', soon && 'is-soon')}" href="#/race/${race.race_id}" aria-label="${race.race_number}R ${text}${t5Text ? ` 3連単の上位5点 ${pctInt(t5)}%` : ''}">
+    <span class="rcell__r">${race.race_number}R</span>${showBadge ? boat(fav.entry, { size: 'sm' }) : ''}<span class="rcell__s">${text}</span>${t5Text ? html`<span class="rcell__t5">${t5Text}</span>` : ''}</a>`;
 }
 
 /** 場ごとの表示 */
-function byStadium(day, { isToday, favoritesOnly, favorites }) {
+function byStadium(day, { isToday, favoritesOnly, favorites, th }) {
   const stadiums = favoritesOnly ? day.stadiums.filter((st) => favorites.includes(st.stadium_number)) : day.stadiums;
   if (!stadiums.length) return emptyBox({ icon: '—', title: 'お気に入りの場は今日開催がありません', text: '絞り込みを外すと、すべての場が出ます。' });
   return stadiums.map((stadium) => {
@@ -241,7 +244,7 @@ function byStadium(day, { isToday, favoritesOnly, favorites }) {
     return html`<section class="stadium" id="st-${num}" aria-label="${stadium.stadium_name}">
       <div class="stadium__head"><span class="stadium__name">${stadium.stadium_name}</span>${gradeChip(stadium.grade)}<span class="stadium__day">${stadium.day_number === 1 ? '初日' : stadium.day_number ? `${stadium.day_number}日目` : ''}</span>${right}</div>
       ${stadium.title ? html`<div class="stadium__title">${stadium.title}</div>` : ''}
-      <div class="stadium__grid">${stadium.races.map((r) => raceCell(r, { isNext: next && r.race_id === next.race_id }))}</div>
+      <div class="stadium__grid">${stadium.races.map((r) => raceCell(r, { isNext: next && r.race_id === next.race_id, th }))}</div>
     </section>`;
   });
 }
@@ -280,7 +283,7 @@ function focusView(day, { focusStadium, marksOf, th }) {
   const st = day.stadiums.find((x) => x.stadium_number === focusStadium) || day.stadiums[0];
   const tabs = html`<div class="stabs" role="tablist" aria-label="場">${day.stadiums.map((x) => html`<button role="tab" data-action="focus-stadium" data-stadium="${x.stadium_number}" aria-selected="${String(x.stadium_number === st.stadium_number)}">${x.stadium_name}</button>`)}</div>`;
   const rows = st.races.map((race) => {
-    const row = raceStatus(race) === 'open' ? openRow({ stadium: st, race }, day, th) : closedRow({ stadium: st, race }, day);
+    const row = raceStatus(race) === 'open' ? openRow({ stadium: st, race }, day, th) : closedRow({ stadium: st, race }, day, th);
     const marks = marksOf ? marksOf(race.race_id) : null;
     return marks && Object.keys(marks).length ? raw(String(row).replace('<div class="rr-sub">', '<div class="rr-sub"><span class="markflag" title="自分の印あり">印</span> ')) : row;
   });
@@ -307,7 +310,7 @@ export function homeView({ date, dayInfo, day, isToday, mode, closedOpen, busy, 
       <button role="tab" data-action="set-mode" data-mode="focus" aria-selected="${String(mode === 'focus')}">場で絞る</button>
     </div>
     ${mode === 'focus' ? '' : filterRow(display, mode)}
-    ${mode === 'focus' ? focusView(day, { focusStadium, marksOf, th: display.tri5_th }) : mode === 'stadium' ? byStadium(day, { isToday, favoritesOnly: display.filters.favorites && display.favorites.length > 0, favorites: display.favorites }) : byDeadline(day, { closedOpen, isToday, filter: raceFilter(day, display), th: display.tri5_th })}
+    ${mode === 'focus' ? focusView(day, { focusStadium, marksOf, th: display.tri5_th }) : mode === 'stadium' ? byStadium(day, { isToday, favoritesOnly: display.filters.favorites && display.favorites.length > 0, favorites: display.favorites, th: display.tri5_th }) : byDeadline(day, { closedOpen, isToday, filter: raceFilter(day, display), th: display.tri5_th })}
     ${dayHasOdds(day) && mode === 'deadline' ? html`<p class="disclaimer">右端の A〜D = そのレースの推奨で最も高い期待値ランク(「–」はオッズ未取得)。締切前のオッズは締切までに変わります。</p>` : ''}
     ${disclaimer()}
     ${tabbar('home')}`;

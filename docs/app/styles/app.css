@@ -750,3 +750,5 @@ h2.sechead { font-size: var(--fs-s); }
 .trend .tr-pt { fill: var(--c-accent); }
 .trend .tr-pt--out { fill: var(--c-hit); }
 .atable tr.is-out td { background: var(--c-hit-weak); }
+/* 場ごとのマス: 3連単の上位5点の合計確率(しきい値以上のとき) */
+.rcell__t5 { display: block; margin-top: 2px; font-size: 10px; line-height: 1.2; font-weight: 700; color: var(--c-accent-text); background: var(--c-accent-weak); border-radius: 3px; padding: 0 2px; white-space: nowrap; }
