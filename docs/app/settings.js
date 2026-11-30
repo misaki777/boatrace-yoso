@@ -82,7 +82,7 @@ export function takeResetNotice() {
 
 // tri5_th = 「3連単の上位5点の合計確率がこれ以上」のレースに印を付けるしきい値
 export const TRI5_THRESHOLDS = [0.3, 0.35, 0.4, 0.45];
-const DEFAULT_DISPLAY = { theme: 'auto', favorites: [], rank_types: ['win', 'exacta', 'trifecta'], tri5_th: 0.35, filters: { kata: false, recommended: false, favorites: false, tri5: false } };
+const DEFAULT_DISPLAY = { theme: 'auto', favorites: [], rank_types: ['win', 'exacta', 'trifecta'], tri5_th: 0.35, race_layout: 'standard', filters: { kata: false, recommended: false, favorites: false, tri5: false, not1: false } };
 
 export function getDisplay() {
   const v = readJson(DISPLAY_KEY).value;
@@ -95,6 +95,7 @@ export function getDisplay() {
       if (types.length) out.rank_types = types;
     }
     if (TRI5_THRESHOLDS.includes(v.tri5_th)) out.tri5_th = v.tri5_th;
+    if (['standard', 'buy'].includes(v.race_layout)) out.race_layout = v.race_layout;
     if (v.filters && typeof v.filters === 'object') {
       Object.keys(out.filters).forEach((k) => { out.filters[k] = v.filters[k] === true; });
     }

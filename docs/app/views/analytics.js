@@ -107,6 +107,59 @@ const STADIUM_NAMES = ['桐生', '戸田', '江戸川', '平和島', '多摩川'
 const stadiumName = (k) => STADIUM_NAMES[Number(k) - 1] || String(k);
 
 // ---------------------------------------------------------------- モデル
+const TECH_NAMES = { 1: '逃げ', 2: '差し', 3: 'まくり', 4: 'まくり差し', 5: '抜き', 6: '恵まれ' };
+
+/** 週ごとの本命の1着率と「ぶれの範囲」(予測から計算した95%の帯)。帯の外に出た週だけ印(ペルソナ再レビュー 2026-11-30) */
+function favoriteTrend(weak, v) {
+  const rows = (weak.favorite_weekly || []).filter((r) => r.version === v);
+  if (!rows.length) return '';
+  const over = Object.fromEntries((weak.overconfidence_weekly || []).filter((r) => r.version === v).map((r) => [r.week, r]));
+  // 図: 週ごとに、帯(灰色)・予測(横線)・実際(点と区間)。縦軸は 40〜80% を基本に広げる
+  const vals = rows.flatMap((r) => [r.band95, r.ci95].filter(Boolean).flat());
+  const lo = Math.min(0.4, ...vals);
+  const hi = Math.max(0.8, ...vals);
+  const W = 320; const H = 150; const padL = 34; const padB = 20;
+  const x = (i) => padL + ((i + 0.5) * (W - padL - 6)) / rows.length;
+  const y = (p) => 6 + (1 - (p - lo) / (hi - lo)) * (H - padB - 6);
+  const bw = Math.min(28, (W - padL) / rows.length / 2);
+  const ticks = [lo, (lo + hi) / 2, hi].map((p) => `<line x1="${padL}" x2="${W}" y1="${y(p)}" y2="${y(p)}" class="tr-grid"/><text x="${padL - 4}" y="${y(p) + 4}" class="tr-ax" text-anchor="end">${Math.round(p * 100)}%</text>`).join('');
+  const marks = rows.map((r, i) => {
+    if (r.actual === null || !r.band95) return '';
+    const cx = x(i);
+    return `<rect x="${cx - bw / 2}" y="${y(r.band95[1])}" width="${bw}" height="${Math.max(1, y(r.band95[0]) - y(r.band95[1]))}" class="tr-band"/>
+      <line x1="${cx - bw / 2}" x2="${cx + bw / 2}" y1="${y(r.pred_mean)}" y2="${y(r.pred_mean)}" class="tr-pred"/>
+      ${r.ci95 ? `<line x1="${cx}" x2="${cx}" y1="${y(r.ci95[1])}" y2="${y(r.ci95[0])}" class="tr-ci"/>` : ''}
+      <circle cx="${cx}" cy="${y(r.actual)}" r="4" class="${r.outside ? 'tr-pt tr-pt--out' : 'tr-pt'}"/>
+      <text x="${cx}" y="${H - 5}" class="tr-ax" text-anchor="middle">${String(r.week).slice(-3)}</text>`;
+  }).join('');
+  const svg = raw(`<svg viewBox="0 0 ${W} ${H}" class="trend" role="img" aria-label="週ごとの本命の1着率と、ぶれの範囲">${ticks}${marks}</svg>`);
+  const out = rows.filter((r) => r.outside).length;
+  return card('週ごとの推移(本命の1着率)', `${rows.length}週`, html`${svg}
+    <p class="card__note" style="padding:4px 0 8px">灰色の帯 = 予測どおりに当たっていても偶然で動く範囲(95%)。横線 = 予測の平均、点 = 実際(縦線は95%区間)。${out ? html`<b>帯の外に出た週が ${out} 週あります(赤い点)。</b>` : '帯の外に出た週はありません。週ごとの上下は、ぶれの範囲です。'}</p>
+    <table class="atable"><thead><tr><th>週</th><th>件数</th><th>予測</th><th>実際(95%区間)</th><th>ぶれの範囲</th><th>推しすぎ</th></tr></thead><tbody>
+    ${rows.map((r) => { const o = over[r.week]; return html`<tr class="${cls(r.level === 'few' && 'is-lown', r.outside && 'is-out')}"><td>${String(r.week).slice(-3)}</td><td class="n">${fmtNumber(r.n)}</td>${r.actual === null ? html`<td colspan="4">${insuf(r.n)}</td>` : html`<td>${fmtPct(r.pred_mean, 1)}</td><td class="rate">${fmtPct(r.actual, 1)}${r.ci95 ? html`<small>(${Math.round(r.ci95[0] * 100)}〜${Math.round(r.ci95[1] * 100)})</small>` : ''}</td><td>${r.band95 ? `${fmtPct(r.band95[0], 0)}〜${fmtPct(r.band95[1], 0)}` : '—'}${r.outside ? html` <b class="is-minus">外</b>` : ''}</td><td>${o && o.diff !== null && o.diff !== undefined ? `${o.diff >= 0 ? '+' : '−'}${Math.abs(Math.round(o.diff * 1000) / 10)}pt` : '—'}</td>`}</tr>`; })}
+    </tbody></table>
+    <p class="card__note" style="padding:6px 0 0">1週(約1,000R)では、本命の1着率は偶然でも ±3pt ほど上下します。推しすぎ = 本命の予測${Math.round(((weak.notes || weak.explanations || {}).overconfidence_threshold || 0.5) * 100)}%以上のレースで、予測の平均 − 実際。</p>`);
+}
+
+/** 本命の予測が高いのに外れたレース(新しい順)。レース画面へ飛んで振り返る */
+function missesCard(weak, v, ui) {
+  const all = (weak.misses || []).filter((m) => m.version === v);
+  if (!weak.misses) return '';
+  const th = Math.round((weak.misses_threshold || 0.7) * 100);
+  const limit = ui.missMore ? all.length : 20;
+  const rows = all.slice(0, limit);
+  const byWinner = {};
+  all.forEach((m) => { if (m.winner) byWinner[m.winner] = (byWinner[m.winner] || 0) + 1; });
+  const summary = Object.entries(byWinner).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([e, n]) => `${e}号艇 ${n}R`).join('・');
+  return card(`本命${th}%以上で外れたレース`, `${fmtNumber(all.length)}R`, all.length ? html`
+    ${summary ? html`<p class="card__note" style="padding:0 0 6px">勝ったのは ${summary} が多い</p>` : ''}
+    <table class="atable"><thead><tr><th>レース</th><th>本命</th><th>1着(予測)</th><th>決まり手</th></tr></thead><tbody>
+    ${rows.map((m) => html`<tr><td><a href="#/race/${m.race_id}">${m.race_id.slice(4, 6)}/${m.race_id.slice(6, 8)} ${stadiumName(m.race_id.slice(9, 11))} ${Number(m.race_id.slice(12))}R</a></td><td>${m.fav_entry}号艇 ${fmtPct(m.p_fav, 0)}</td><td>${m.winner ? `${m.winner}号艇 ${m.p_winner !== null ? fmtPct(m.p_winner, 0) : ''}` : '—'}</td><td>${TECH_NAMES[m.technique] || '—'}</td></tr>`)}
+    </tbody></table>
+    ${all.length > 20 ? html`<button class="more more--inset" data-action="ana-miss-more" aria-expanded="${String(!!ui.missMore)}">${ui.missMore ? 'たたむ ▲' : `残り ${all.length - 20}R を表示 ▼`}</button>` : ''}` : html`<p>該当するレースはありません。</p>`);
+}
+
 export function modelTab({ weak, weekly, weeks, ui }) {
   if (!weak) return loading;
   const v = ui.mver === 'preview' ? 'preview' : 'pre';
@@ -118,6 +171,8 @@ export function modelTab({ weak, weekly, weeks, ui }) {
     <div class="hindsight" role="note" style="margin:8px var(--gutter) 0"><div><b>${t('ana.live_only')}</b>${weak.period ? `${weak.period.from}〜${weak.period.to}` : ''} · 前日版 ${fmtNumber(weak.races.pre)}R / 直前版 ${fmtNumber(weak.races.preview)}R</div></div>
     ${filter('予想の版', chips('ana-mver', [['pre', t('label.version_pre')], ['preview', t('label.version_preview')]], v))}
     ${all ? card('全体', '', html`<p>予測の平均 ${fmtPct(all.pred_mean, 1)} / 実際 ${fmtPct(all.actual, 1)}(${fmtNumber(all.n)}件)${all.level === 'few' ? refTag(all.n) : ''}</p>`) : ''}
+    ${favoriteTrend(weak, v)}
+    ${missesCard(weak, v, ui)}
     ${card('外れやすい条件', `差 = 予測 − 実際 ${''}`, html`${groups.map(([g, rows]) => html`<h3 class="atable-h">${{ stadium: '場', prob_band: '確率の帯', technique: '決まり手', weather: '天候', wind: '風' }[g] || g}</h3>
       <table class="atable"><thead><tr><th>条件</th><th>件数</th><th>予測</th><th>実際(95%区間)</th><th>差</th></tr></thead><tbody>${rows.slice().sort((a, b) => b.n - a.n).map((r) => html`<tr class="${cls(r.level === 'few' && 'is-lown')}"><td>${g === 'stadium' ? stadiumName(r.key) : condName(r.key)}${r.level === 'few' ? refTag(r.n) : ''}</td><td class="n">${fmtNumber(r.n)}</td>${r.level === 'insufficient' ? html`<td colspan="3">${insuf(r.n)}</td>` : html`<td>${fmtPct(r.pred_mean, 0)}</td><td class="rate">${fmtPct(r.actual, 0)}${r.ci95 ? html`<small>(${Math.round(r.ci95[0] * 100)}〜${Math.round(r.ci95[1] * 100)})</small>` : ''}</td><td>${r.diff >= 0 ? '+' : '−'}${Math.abs(Math.round(r.diff * 1000) / 10)}pt</td>`}</tr>`)}</tbody></table>`)}`)}
     ${card('週ごとのまとめ', '', html`${filter('週', chips('ana-week', weeks.map((w) => [w, w]), ui.week || weeks[weeks.length - 1]))}

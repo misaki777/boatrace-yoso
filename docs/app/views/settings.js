@@ -168,7 +168,11 @@ function displayCard() {
       <div class="multi multi--plain" role="group" aria-label="確率上位に出す券種">${CONSTANTS.bet_type_order.map((bt) => html`<button aria-pressed="${String(d.rank_types.includes(bt))}" data-action="toggle-ranktype" data-value="${bt}">${betTypeLabel(bt)}</button>`)}</div>
     </div>
     <div class="set-group">
-      <div class="set-label">3連単の上位5点に印を付ける <small>どれかが当たる確率がこれ以上のレース(ホームの一覧)</small></div>
+      <div class="set-label">レース画面の並び <small>買う人向け = 締切前のレースで、買い目・単勝の記録・各艇の確率を上に。展開予想はたたむ</small></div>
+      <div class="choice choice--fill" role="radiogroup" aria-label="レース画面の並び">${[['standard', '標準'], ['buy', '買う人向け']].map(([v, label]) => choiceButton({ action: 'set-race-layout', value: v, checked: d.race_layout === v, label }))}</div>
+    </div>
+    <div class="set-group">
+      <div class="set-label">3連単の上位5点に印を付ける <small>どれかが当たる確率がこれ以上のレース(ホームの一覧)。しきい値を上げると的中率は上がりますが、回収率は上がりません(11月の実運用では、どのしきい値でも約80%)</small></div>
       <div class="choice choice--fill" role="radiogroup" aria-label="印を付ける確率">${TRI5_THRESHOLDS.map((v) => choiceButton({ action: 'set-tri5-th', value: String(v), checked: d.tri5_th === v, label: `${Math.round(v * 100)}%以上` }))}</div>
     </div>
   </section>`;

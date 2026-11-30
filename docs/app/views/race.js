@@ -214,15 +214,35 @@ function winRecordCard({ race, bets, form }) {
   const done = bets.filter((b) => b.race_id === race.race_id && b.bet_type === 'win');
   return html`<section class="card" aria-label="単勝を記録">
     <div class="card__head"><h2 class="card__title">単勝を記録</h2><span class="minetag">端末内</span><span class="right"><a href="#/ledger">収支 ›</a></span></div>
-    <form class="card__body" data-winrec-form onsubmit="return false">
-      <div class="winrec__boats" role="radiogroup" aria-label="買った艇">${boats.map((b) => html`<label class="winrec__boat"><input type="radio" name="entry" value="${b.entry}" ${raw(String(f.entry) === String(b.entry) ? 'checked' : '')} ${raw(absent.includes(b.entry) ? 'disabled' : '')}>${boat(b.entry)}<span class="faint small">${pctInt(b.p_win)}%</span></label>`)}</div>
+    <form class="card__body" data-winrec-form data-probs="${boats.map((b) => `${b.entry}:${b.p_win}`).join(',')}" onsubmit="return false">
+      <div class="winrec__boats" role="radiogroup" aria-label="買った艇">${boats.map((b) => html`<label class="winrec__boat"><input type="radio" name="entry" value="${b.entry}" ${raw(String(f.entry) === String(b.entry) ? 'checked' : '')} ${raw(absent.includes(b.entry) ? 'disabled' : '')}>${boat(b.entry)}<span class="winrec__p"><span class="small">${pctInt(b.p_win)}%</span><span class="faint small">≧${b.p_win > 0 ? fmtOdds(1 / b.p_win) : '—'}倍</span></span></label>`)}</div>
       <div class="winrec__row">
+        <div class="field"><label class="field__label" for="wr-odds-${race.race_id}">オッズ(任意・投票アプリの値)</label><input class="input input--mono" id="wr-odds-${race.race_id}" name="odds" inputmode="decimal" placeholder="2.4" value="${f.odds || ''}" data-winrec-odds></div>
         <div class="field"><label class="field__label" for="wr-amt-${race.race_id}">金額(円・100円単位)</label><input class="input input--mono" id="wr-amt-${race.race_id}" name="amount" inputmode="numeric" placeholder="100" value="${f.amount || ''}"></div>
         <button type="button" class="btn btn--primary" data-action="win-record" data-race="${race.race_id}">記録する</button>
       </div>
+      <p class="card__note winrec__ev" data-winrec-ev aria-live="polite">${t('label.winrec_ev_hint')}</p>
       ${f.error ? html`<p class="field__msg" style="display:flex;color:var(--c-danger)" role="alert">⚠ ${f.error}</p>` : ''}
       ${done.length ? html`<p class="card__note winrec__done">記録済み: ${done.map((b) => `${b.combination}号艇 ${fmtYen(b.amount)}`).join(' · ')}</p>` : ''}
     </form>
+  </section>`;
+}
+
+/** 場の傾向(直近1年)を1行。分析タブの場へ飛べる */
+function stadiumLine({ race, stadiumStats }) {
+  const sn = Number(race.race_id.slice(9, 11));
+  const st = stadiumStats && stadiumStats.stadiums && stadiumStats.stadiums[sn];
+  const nat = stadiumStats && stadiumStats.stadiums && stadiumStats.stadiums[0];
+  const y = st && (st['365d'] || st.all);
+  if (!y || !y.summary) return '';
+  const s = y.summary;
+  const share = y.conditions && y.conditions.all && y.conditions.all[0];
+  const natRate = nat && (nat['365d'] || nat.all) ? (nat['365d'] || nat.all).summary.c1_win_rate : null;
+  return html`<section class="card stadiumline" aria-label="場の傾向">
+    <div class="card__body"><b>${st.name}の傾向</b> <span class="faint small">直近1年 ${fmtNumber(s.n_races)}R</span><br>
+      1コースの1着率 <b>${fmtPct(s.c1_win_rate, 0)}</b>${natRate !== null ? html`<span class="faint small">(全国 ${fmtPct(natRate, 0)})</span>` : ''} · 万舟率 <b>${fmtPct(s.manshu_rate, 0)}</b>${share ? html` · 逃げ ${fmtPct(share.share_nige, 0)} · 差し ${fmtPct(share.share_sashi, 0)}` : ''}
+      <button class="btn btn--small btn--text" data-action="ana-stadium-go" data-value="${sn}">場の分析 ›</button>
+    </div>
   </section>`;
 }
 
@@ -363,15 +383,19 @@ function resultCard({ race }) {
 function predictionBlocks(ctx) {
   const { race, day, status, prefs, ui } = ctx;
   const rec = raceRecommendation(race, day);
-  return [
-    recommendedCard({ race, day, status, rec, ui }),
-    tenkaiCard(race.prediction),
-    boatsCard({ race }),
-    ui.local && status !== 'canceled' ? winRecordCard({ race, bets: ui.local.bets, form: ui.winRec }) : '',
-    ui.local ? marksCard({ race, marks: ui.local.marks[race.race_id] || {}, note: ui.local.notes[race.race_id] || '' }) : '',
-    rankCard({ race, day, tab: prefs.rankTab || (day.strategy && day.strategy.bet_type), more: ui.rankMore, rec, rankTypes: prefs.rankTypes }),
-    playersCard({ race, open: prefs.playersOpen }),
-  ];
+  const rec1 = recommendedCard({ race, day, status, rec, ui });
+  const tenkai = tenkaiCard(race.prediction);
+  const boats = boatsCard({ race });
+  const win = ui.local && status !== 'canceled' ? winRecordCard({ race, bets: ui.local.bets, form: ui.winRec }) : '';
+  const marks = ui.local ? marksCard({ race, marks: ui.local.marks[race.race_id] || {}, note: ui.local.notes[race.race_id] || '', locked: status !== 'open' }) : '';
+  const rank = rankCard({ race, day, tab: prefs.rankTab || (day.strategy && day.strategy.bet_type), more: ui.rankMore, rec, rankTypes: prefs.rankTypes });
+  const players = playersCard({ race, open: prefs.playersOpen });
+  const stLine = stadiumLine({ race, stadiumStats: ui.stadiumStats });
+  // 買う人向けの並び(設定 → 表示): 記録を上に、展開予想はたたむ
+  if (prefs.raceLayout === 'buy' && status === 'open') {
+    return [rec1, win, boats, stLine, marks, rank, tenkai ? foldBlock('tenkai', race.race_id, '展開予想', '逃げ・差し・まくり', ui.folds.tenkai, tenkai) : '', players];
+  }
+  return [rec1, stLine, tenkai, boats, win, marks, rank, players];
 }
 
 /** たたむブロック(中身はカードのまま) */
@@ -548,6 +572,7 @@ function betsumPanel({ race, rec, unselected, alloc }) {
     <div class="betsum__foot">
       ${hasOdds && method === 'payout' && r.ok ? html`<span class="trigami trigami--ok">どれが当たっても払戻が合計以上 ${helpBtn('help.torigami')}</span>` : ''}
       <button class="btn" data-action="copy-bets" data-race="${race.race_id}" ${raw(r.total > 0 ? '' : 'disabled')}>${t('label.copy_bets')}</button>
+      <button class="btn" data-action="bets-pip" data-race="${race.race_id}" ${raw(r.total > 0 ? '' : 'disabled')}>⧉ 小窓で表示</button>
       <button class="btn" data-action="record-recs" data-race="${race.race_id}" ${raw(r.total > 0 ? '' : 'disabled')}>${t('label.record_bet')}</button>
     </div>
     <p class="card__note" style="padding-top:8px">${t('notice.self_responsibility')} <a href="https://www.boatrace.jp/" target="_blank" rel="noopener noreferrer">公式サイト(トップ)</a> — ${t('notice.official_link')}</p>

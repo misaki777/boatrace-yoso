@@ -123,17 +123,28 @@ export function normalizeMarks(marks) {
  */
 export function markStats(items) {
   let n = 0; let honWin = 0; let honTop2 = 0; let modelWin = 0; let tri = 0; let triStake = 0; let triRet = 0;
-  items.forEach(({ marks, race }) => {
+  let late = 0;
+  // ◎がモデルの本命と同じレース / 違うレース(腕の差が出るのは違うレースだけ。ペルソナ再レビュー 2026-11-30)
+  const split = { same: { races: 0, honWin: 0, modelWin: 0 }, diff: { races: 0, honWin: 0, modelWin: 0 } };
+  items.forEach(({ marks, race, meta }) => {
     const r = race && race.result;
     if (!r || race.state === 'canceled' || !Array.isArray(r.order)) return;
     const entryOf = (m) => Number(Object.keys(marks).find((k) => marks[k] === m));
     const hon = entryOf('◎');
     if (!hon) return;
+    // 締切後に付けた(直した)印は、結果を見てからの可能性があるので数えない
+    if (meta && meta.updated_at && race.closed_at && Date.parse(meta.updated_at) > Date.parse(race.closed_at)) { late += 1; return; }
     n += 1;
     if (r.order[0] === hon) honWin += 1;
     if (r.order[0] === hon || r.order[1] === hon) honTop2 += 1;
     const fav = race.prediction && race.prediction.boats.find((b) => b.p_rank === 1);
     if (fav && r.order[0] === fav.entry) modelWin += 1;
+    if (fav) {
+      const g = split[fav.entry === hon ? 'same' : 'diff'];
+      g.races += 1;
+      if (r.order[0] === hon) g.honWin += 1;
+      if (r.order[0] === fav.entry) g.modelWin += 1;
+    }
     const tai = entryOf('○'); const ana = entryOf('▲');
     if (tai && ana) {
       tri += 1;
@@ -142,7 +153,7 @@ export function markStats(items) {
       if (pay) triRet += pay.amount;
     }
   });
-  return { races: n, honWin, honTop2, modelWin, triRaces: tri, triStake, triRet, triRoi: triStake ? triRet / triStake : null };
+  return { races: n, honWin, honTop2, modelWin, triRaces: tri, triStake, triRet, triRoi: triStake ? triRet / triStake : null, late, split };
 }
 
 /** 比率の95%区間(Wilson)。件数0なら null */

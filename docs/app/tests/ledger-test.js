@@ -108,6 +108,21 @@ const tri = [0.05, 0.12, 0.09, 0.08, 0.07, 0.06].map((prob, i) => ({ combination
 check('上位5点の合計 = 0.12+0.09+0.08+0.07+0.06', Math.round(trifectaTop5Prob({ picks: { trifecta: tri } }) * 1000) / 1000, 0.42);
 check('5点に満たない・予想なしは null', [trifectaTop5Prob({ picks: { trifecta: tri.slice(0, 4) } }), trifectaTop5Prob(null)], [null, null]);
 
+// 印の成績: 締切後に付けた印は数えない、モデルの本命と同じ/違うで分ける
+const mkRace = (id, winner, fav) => ({ race_id: id, state: 'finished', closed_at: '2026-11-30T15:00:00+09:00', result: { order: [winner, 2, 3], payouts: { trifecta: [] } }, prediction: { boats: [1, 2, 3, 4, 5, 6].map((e) => ({ entry: e, p_rank: e === fav ? 1 : 2 })) } });
+const before = { updated_at: '2026-11-30T14:00:00+09:00' };
+const after = { updated_at: '2026-11-30T15:30:00+09:00' };
+const ms = lg.markStats([
+  { marks: { 1: '◎' }, race: mkRace('M1', 1, 1), meta: before }, // 同じ・◎的中
+  { marks: { 3: '◎' }, race: mkRace('M2', 3, 1), meta: before }, // 違う・◎的中・モデル外れ
+  { marks: { 4: '◎' }, race: mkRace('M3', 1, 1), meta: before }, // 違う・◎外れ・モデル的中
+  { marks: { 2: '◎' }, race: mkRace('M4', 2, 1), meta: after }, // 締切後 → 数えない
+  { marks: { 1: '◎' }, race: mkRace('M5', 1, 1) }, // 時刻なし(古い記録)は数える
+]);
+check('締切後の印は除く(5件中1件)', [ms.races, ms.late], [4, 1]);
+check('本命と同じ: 2R・◎2勝・モデル2勝', ms.split.same, { races: 2, honWin: 2, modelWin: 2 });
+check('本命と違う: 2R・◎1勝・モデル1勝', ms.split.diff, { races: 2, honWin: 1, modelWin: 1 });
+
 const pass = results.filter(Boolean).length;
 const el = document.getElementById('summary');
 el.textContent = `${pass === results.length ? 'すべて一致' : `${results.length - pass}件 不一致`}: ${pass}/${results.length}`;

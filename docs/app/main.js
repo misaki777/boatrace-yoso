@@ -15,7 +15,7 @@ import { startFetch, cancelFetch, onOddsChange, shouldAutoFetch, oddsState } fro
 import { fetchPanel, raceRecommendation, describeSettings, localMark } from './odds-ui.js';
 import { settingsView } from './views/settings.js';
 import * as localdb from './localdb.js';
-import { summarize, byMonth, budgetWarnings, normalizeBudget, normalizeMarks, markStats } from './ledger.js';
+import { summarize, byMonth, budgetWarnings, normalizeBudget, normalizeMarks, markStats, settleBet } from './ledger.js';
 import { ledgerView, marksView, analysisView } from './views/ledger.js';
 import { groupStats, timeBand, evRankKey, allocationKey } from './analytics.js';
 import { racerSheet, modelsView } from './views/phase3b.js';
@@ -23,12 +23,13 @@ import { stadiumTab, playersTab, modelTab, simTab, PERSONA_DEFAULT } from './vie
 import { ICONS, tabbar } from './parts.js';
 import { copyText, ALLOCATION_METHODS } from './betsum.js';
 import { currentAllocation } from './views/race.js';
+import { openBetPip, updateBetPip, pipRaceId, pipSupport, preparePip } from './pip.js';
 import { t, WORDING } from './wording.js';
 import { betTypeLabel } from './format.js';
 import { jstDateString, parseIso, nowMs } from './time.js';
 import { getPref, setPref, session } from './store.js';
 import { emptyBox } from './parts.js';
-import { parseRaceId, findRace } from './model.js';
+import { parseRaceId, findRace, raceStatus, closeMs } from './model.js';
 import { homeView, homeSkeleton, noTodayView, homeErrorView } from './views/home.js';
 import { raceView, raceSkeleton, raceErrorView, homeHref } from './views/race.js';
 import { performanceView, performanceSkeleton, performanceErrorView, chartSvg } from './views/performance.js';
@@ -298,8 +299,8 @@ function renderRace(route) {
   return raceView({
     day, found, date: parsed.date, isToday, busy: state.busy,
     banners: statusBanners([dayEntry]),
-    prefs: { rankTab: getPref('rankTab', null), playersOpen: getPref('playersOpen', false), rankTypes: getDisplay().rank_types },
-    ui: { rankMore: !!session.rankMore[id], folds, manualMode: session.manualMode, local: local.loaded ? local : null, winRec: session.winRec, betUnselected: session.betUnselected, alloc: getAlloc(), raceTitle: `${fmtMonthDay(parsed.date)} ${found.stadium.stadium_name} ${found.race.race_number}R` },
+    prefs: { rankTab: getPref('rankTab', null), playersOpen: getPref('playersOpen', false), rankTypes: getDisplay().rank_types, raceLayout: getDisplay().race_layout },
+    ui: { rankMore: !!session.rankMore[id], folds, manualMode: session.manualMode, local: local.loaded ? local : null, winRec: session.winRec, stadiumStats: anaLoad('stadiums.json') || null, betUnselected: session.betUnselected, alloc: getAlloc(), raceTitle: `${fmtMonthDay(parsed.date)} ${found.stadium.stadium_name} ${found.race.race_number}R` },
   });
 }
 
@@ -364,7 +365,7 @@ function renderSettings(route) {
 
 // ---------------------------------------------------------------- 端末内のデータ(S8・S9・印とメモ)
 
-const local = { loaded: false, bets: [], marks: {}, notes: {}, budget: normalizeBudget(null), error: null };
+const local = { loaded: false, bets: [], marks: {}, markMeta: {}, notes: {}, budget: normalizeBudget(null), error: null };
 const ledgerUi = { form: {}, formError: '', showAll: false, backupMsg: '', formOpen: false, budgetOpen: false };
 
 async function loadLocal() {
@@ -372,6 +373,7 @@ async function loadLocal() {
     const [bets, marks, notes, budget] = await Promise.all(['bets', 'marks', 'notes', 'budget'].map((s) => localdb.getAll(s)));
     local.bets = bets;
     local.marks = Object.fromEntries(marks.map((m) => [m.race_id, normalizeMarks(m.marks)]));
+    local.markMeta = Object.fromEntries(marks.map((m) => [m.race_id, { updated_at: m.updated_at || null, version: m.version || null }]));
     local.notes = Object.fromEntries(notes.map((n) => [n.race_id, n.text]));
     local.budget = normalizeBudget(budget.find((b) => b.key === 'settings'));
   } catch (e) {
@@ -426,12 +428,15 @@ function renderLedger() {
 function renderMarks() {
   if (!local.loaded) return html`<header class="appbar"><h1 class="appbar__title is-pad">自分の予想の成績</h1></header>`;
   const ids = Object.keys(local.marks).filter((id) => Object.keys(local.marks[id]).length);
-  const items = ids.map((id) => ({ marks: local.marks[id], race: raceById(id) })).filter((x) => x.race);
+  const items = ids.map((id) => ({ marks: local.marks[id], meta: local.markMeta[id], race: raceById(id) })).filter((x) => x.race);
   const days = new Set(items.map((x) => x.race.race_id.slice(0, 8)));
   return marksView({ st: markStats(items), total: ids.length, loadedDays: days.size, busy: state.busy });
 }
 
 async function saveMark(raceId, entry, mark) {
+  // 締切後は変えられない(結果を見てから印を直すと、印の成績が実力より良く見えるため)
+  const race = raceById(raceId);
+  if (race && (raceStatus(race) !== 'open' || closeMs(race) <= nowMs())) { showToast('締切後は印を変えられません'); render(); return; }
   const cur = { ...(local.marks[raceId] || {}) };
   if (cur[entry] === mark) delete cur[entry];
   else {
@@ -440,7 +445,10 @@ async function saveMark(raceId, entry, mark) {
   }
   local.marks[raceId] = normalizeMarks(cur);
   render();
-  try { await localdb.put('marks', { race_id: raceId, marks: local.marks[raceId], updated_at: new Date().toISOString() }); } catch (e) { local.error = String(e.message || e); render(); }
+  // どの版の予想を見て付けたかも残す(前日版 / 直前版)
+  const meta = { updated_at: new Date().toISOString(), version: race && race.prediction ? (race.prediction.version || race.prediction.variant || null) : null };
+  local.markMeta[raceId] = meta;
+  try { await localdb.put('marks', { race_id: raceId, marks: local.marks[raceId], ...meta }); } catch (e) { local.error = String(e.message || e); render(); }
 }
 
 async function addBets(list) {
@@ -497,6 +505,28 @@ function render() {
   document.title = titleFor(route);
   afterRender(route);
   renderSheet();
+  if (route.name === 'race') preparePip();
+  // 小窓が開いていれば、予算・配分・買い目の選択の変更を映す
+  if (route.name === 'race' && pipRaceId() === route.raceId) {
+    const cur = currentRace(route);
+    if (cur) updateBetPip(pipData(cur));
+  }
+}
+
+/** 小窓に出す中身(「買い目をコピー」と同じ、表示中の配分) */
+function pipData(cur) {
+  const rec = raceRecommendation(cur.race, cur.day);
+  const un = new Set(session.betUnselected[cur.race.race_id] || []);
+  const sel = rec.bets.filter((b) => !un.has(`${b.bet_type}:${b.combination}`));
+  const shown = currentAllocation({ ...rec, bets: sel }, new Set(), getAlloc());
+  return {
+    raceId: cur.race.race_id,
+    title: raceNameOf(cur.race.race_id),
+    closedAt: cur.race.closed_at,
+    rows: shown.map((x) => ({ betType: x.bet.bet_type, combination: x.bet.combination, prob: x.bet.prob, amount: x.amount })),
+    total: shown.reduce((a, x) => a + x.amount, 0),
+    anyHit: shown.reduce((a, x) => a + (x.bet.prob || 0), 0),
+  };
 }
 
 function titleFor(route) {
@@ -779,6 +809,16 @@ document.addEventListener('click', (e) => {
       else fallbackCopy(text, done);
       break;
     }
+    case 'bets-pip': {
+      // 買い目を小窓で出す(投票アプリと行き来しないため)。押した操作の中で開く必要がある
+      const cur = currentRace(route);
+      if (!cur) break;
+      if (!pipSupport()) { showToast('この端末・ブラウザでは小窓を出せません。「買い目をコピー」を使ってください'); break; }
+      openBetPip(pipData(cur)).then((mode) => {
+        if (mode === 'video') showToast('小窓を出しました。ホームに戻ると投票アプリの上に残ります');
+      }).catch((e2) => showToast(`小窓を出せませんでした: ${e2.message || e2}`));
+      break;
+    }
     case 'alloc-method': {
       const a = getAlloc();
       saveAlloc({ ...a, method: el.dataset.value });
@@ -804,6 +844,8 @@ document.addEventListener('click', (e) => {
     case 'card-close':
       closeCard();
       break;
+    case 'ana-miss-more': anaUi.missMore = !anaUi.missMore; render(); break;
+    case 'ana-stadium-go': anaUi.stadium = Number(el.dataset.value); anaUi.cube = {}; location.hash = '#/analytics/stadium'; break;
     case 'ana-stadium': anaUi.stadium = Number(el.dataset.value); anaUi.cube = {}; render(); break;
     case 'ana-period': anaUi.period = el.dataset.value; render(); break;
     case 'ana-cube': { const [d, v] = el.dataset.value.split(':'); anaUi.cube = { ...anaUi.cube, [d]: v }; render(); break; }
@@ -864,12 +906,23 @@ document.addEventListener('click', (e) => {
       const race_id = el.dataset.race;
       const entry = String(f.get('entry') || '');
       const amount = Number(String(f.get('amount') || '').trim());
-      session.winRec = { raceId: race_id, entry, amount: f.get('amount') || '', error: '' };
+      const oddsText = String(f.get('odds') || '').trim();
+      const odds = oddsText === '' ? null : Number(oddsText);
+      session.winRec = { raceId: race_id, entry, amount: f.get('amount') || '', odds: oddsText, error: '' };
       if (!/^[1-6]$/.test(entry)) session.winRec.error = '買った艇を選んでください';
       else if (!Number.isInteger(amount) || amount < 100 || amount % 100) session.winRec.error = '金額は100円単位で入れてください';
+      else if (odds !== null && !(odds >= 1 && odds < 10000)) session.winRec.error = 'オッズは 1.0 以上の数で入れてください(空でも記録できます)';
       else {
-        session.winRec = { raceId: race_id, entry: '', amount: '', error: '' };
-        addBets([{ id: localdb.newId(), race_id, bet_type: 'win', combination: entry, amount, bought_at: new Date().toISOString(), source: 'self', memo: '', allocation: 'manual' }]);
+        session.winRec = { raceId: race_id, entry: '', amount: '', odds: '', error: '' };
+        // 記録した時点の予想も残す(あとで「本命を買ったか」「確率帯」で振り返るため)
+        const cur = currentRace(route);
+        const boats = cur && cur.race.prediction ? cur.race.prediction.boats : [];
+        const b = boats.find((x) => String(x.entry) === entry);
+        const fav = boats.length ? boats.reduce((m, x) => (x.p_win > m.p_win ? x : m)) : null;
+        const extra = {};
+        if (b) Object.assign(extra, { prob: b.p_win, required_odds: b.p_win > 0 ? Math.round((1 / b.p_win) * 10) / 10 : null, model_fav: !!fav && fav.entry === b.entry, version: cur.race.prediction.version || cur.race.prediction.variant || null });
+        if (odds !== null) Object.assign(extra, { odds, ev: b ? Math.round(b.p_win * odds * 100) / 100 : null });
+        addBets([{ id: localdb.newId(), race_id, bet_type: 'win', combination: entry, amount, bought_at: new Date().toISOString(), source: 'self', memo: '', allocation: 'manual', ...extra }]);
         showToast(`単勝 ${entry}号艇 ${amount}円を記録しました`);
         break;
       }
@@ -1007,6 +1060,14 @@ function handleSettingsAction(action, el) {
       showToast('保存しました');
       return;
     }
+    case 'set-race-layout': {
+      const d = getDisplay();
+      d.race_layout = el.dataset.value;
+      saveDisplay(d);
+      render();
+      showToast('保存しました');
+      return;
+    }
     case 'set-tri5-th': {
       const d = getDisplay();
       d.tri5_th = Number(el.dataset.value);
@@ -1072,6 +1133,25 @@ document.addEventListener('input', (e) => {
     t.closest('.field').classList.toggle('is-invalid', !validWorkerUrl(t.value.trim()));
   }
 });
+// 単勝の記録: 艇とオッズから期待値をその場で出す(描き直さずに文字だけ変える。入力中のカーソルを保つため)
+function updateWinrecEv(form) {
+  const out = form.querySelector('[data-winrec-ev]');
+  if (!out) return;
+  const probs = Object.fromEntries(String(form.dataset.probs || '').split(',').filter(Boolean).map((x) => x.split(':')).map(([k, v]) => [k, Number(v)]));
+  const sel = form.querySelector('input[name=entry]:checked');
+  const odds = Number(String((form.querySelector('[data-winrec-odds]') || {}).value || '').trim());
+  if (!sel || !(odds >= 1)) { out.textContent = t('label.winrec_ev_hint'); out.classList.remove('is-plus', 'is-minus'); return; }
+  const p = probs[sel.value];
+  const ev = p * odds;
+  out.textContent = `${sel.value}号艇: 確率 ${(p * 100).toFixed(1)}% × オッズ ${odds} = 期待値 ${ev.toFixed(2)}(${ev >= 1 ? '1以上' : '1未満。必要オッズ ' + (1 / p).toFixed(1) + '倍'})`;
+  out.classList.toggle('is-plus', ev >= 1);
+  out.classList.toggle('is-minus', ev < 1);
+}
+['input', 'change'].forEach((type) => document.addEventListener(type, (e) => {
+  const form = e.target && e.target.closest && e.target.closest('[data-winrec-form]');
+  if (form) updateWinrecEv(form);
+}));
+
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (!t.matches) return;
@@ -1504,8 +1584,26 @@ function renderAnalysis() {
     ['時間帯別(締切時刻)', (row) => timeBand(hourOf(row))],
     ['期待値ランク別(記録したとき)', (row) => evRankKey(row.bet)],
     ['配分のしかた別', (row) => allocationKey(row.bet)],
+    ['単勝: モデルの本命を買ったか(記録したとき)', (row) => (row.bet.bet_type !== 'win' ? null : row.bet.model_fav === true ? '本命' : row.bet.model_fav === false ? '本命以外' : '不明(0.13.0までの記録)')],
+    ['単勝: 1号艇か', (row) => (row.bet.bet_type !== 'win' ? null : row.bet.combination === '1' ? '1号艇' : '2〜6号艇')],
     ['自分の印', (row) => (local.marks[row.bet.race_id] && Object.keys(local.marks[row.bet.race_id]).length ? '印あり' : '印なし')],
   ].map(([title, keyOf]) => ({ title, rows: groupStats(s.rows, keyOf) }));
+  // 同じレースで「1号艇の単勝を100円」買っていたら(基準との比較。ペルソナ再レビュー 2026-11-30)
+  const seen = new Set();
+  const baseRows = [];
+  s.rows.forEach((row) => {
+    if (row.status === 'pending' || seen.has(row.bet.race_id)) return;
+    seen.add(row.bet.race_id);
+    const race = raceById(row.bet.race_id);
+    if (!race) return;
+    const st = settleBet({ bet_type: 'win', combination: '1', amount: 100 }, race);
+    if (st.status !== 'pending') baseRows.push({ bet: { race_id: row.bet.race_id, amount: 100 }, status: st.status, payout: st.payout });
+  });
+  if (baseRows.length) {
+    const own = groupStats(s.rows, () => 'あなたの記録');
+    const base = groupStats(baseRows, () => '同じレースで1号艇の単勝(100円)');
+    sections.unshift({ title: '基準との比較(同じレース)', rows: [...own, ...base] });
+  }
   return analysisView({ sections, total: s.races, busy: state.busy, subtabs: analyticsSubtabs('you') });
 }
 

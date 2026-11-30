@@ -220,6 +220,54 @@ def overconfidence_trend(fav: pd.DataFrame, threshold: float = OVERCONF_THRESHOL
     return out
 
 
+def favorite_weekly(fav: pd.DataFrame) -> list[dict]:
+    """本命の1着率の週ごとの推移(版ごと)。予測から計算した「ぶれの範囲」(95%)を添える。
+
+    帯 = 予測の平均 ± 1.96 × sqrt(Σ p(1-p)) / n(各レースの本命が予測どおりの確率で勝つとしたときの、週の1着率のぶれ)。
+    実際がこの帯の外に出た週だけ outside=True(「最近悪い」が、ぶれの範囲かどうかを見分けるため。ペルソナ再レビュー 2026-11-30)。
+    """
+    out = []
+    for (v, wk), g in fav.groupby(["version", "week"]):
+        p = g["p_fav"].astype(float)
+        n = len(g)
+        cell = rate_cell(int(g["fav_won"].sum()), n, float(p.sum()))
+        cell.update({"version": v, "week": wk, "band95": None, "outside": None,
+                     "logloss": round(float(g["logloss"].mean()), 4) if n else None})
+        if cell["pred_mean"] is not None:
+            half = 1.96 * float(np.sqrt((p * (1 - p)).sum())) / n
+            lo, hi = cell["pred_mean"] - half, cell["pred_mean"] + half
+            cell["band95"] = [round(lo, 4), round(hi, 4)]
+            cell["outside"] = bool(cell["actual"] < lo or cell["actual"] > hi)
+        out.append(cell)
+    return out
+
+
+MISS_THRESHOLD = 0.7
+MISS_LIMIT = 500
+
+
+def favorite_misses(live: pd.DataFrame, fav: pd.DataFrame, threshold: float = MISS_THRESHOLD,
+                    limit: int = MISS_LIMIT) -> list[dict]:
+    """本命の予測が threshold 以上なのに1着を外したレース(新しい順、最大 limit 件)。振り返りの一覧に使う。"""
+    if fav.empty:
+        return []
+    # 1着が分からない(欠損)レースは「外れ」に数えない
+    lost = fav["fav_won"].astype("boolean").fillna(True).eq(False)
+    m = fav[(fav["p_fav"] >= threshold) & lost]
+    if m.empty:
+        return []
+    win = live[live["finish_position"] == 1][["version", "race_id", "entry_number"]].rename(columns={"entry_number": "winner"})
+    m = m.merge(win, on=["version", "race_id"], how="left").sort_values(["date", "race_id"], ascending=[False, True])
+    out = []
+    for r in m.head(limit).itertuples():
+        out.append({"race_id": r.race_id, "version": r.version, "fav_entry": int(r.fav_entry),
+                    "p_fav": round(float(r.p_fav), 4),
+                    "winner": None if pd.isna(r.winner) else int(r.winner),
+                    "p_winner": None if pd.isna(r.p_winner) else round(float(r.p_winner), 4),
+                    "technique": None if pd.isna(r.technique_number) else int(r.technique_number)})
+    return out
+
+
 def model_switches(models_dir: str | Path = MODELS_DIR) -> list[dict]:
     """モデルの切り替え日(models/history.json の採用された行)。推移のグラフの縦線に使う。"""
     p = Path(models_dir) / "history.json"
@@ -242,6 +290,9 @@ def build_model_weakness(d_from, d_to, pred_dir=PREDICTIONS_DIR, models_dir=MODE
         "calibration_weekly": calibration_trend(live, "week") if len(fav) else [],
         "calibration_monthly": calibration_trend(live, "month") if len(fav) else [],
         "overconfidence_weekly": overconfidence_trend(fav) if len(fav) else [],
+        "favorite_weekly": favorite_weekly(fav) if len(fav) else [],
+        "misses": favorite_misses(live, fav) if len(fav) else [],
+        "misses_threshold": MISS_THRESHOLD,
         "model_switches": model_switches(models_dir),
         "notes": {"overconfidence_threshold": OVERCONF_THRESHOLD},
     }

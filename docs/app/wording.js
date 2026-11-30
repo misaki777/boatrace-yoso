@@ -76,6 +76,7 @@ export const WORDING = Object.freeze({
   "label.my_marks": "自分の印",
   "label.record_bet": "購入を記録",
   "label.copy_bets": "買い目をコピー",
+  "label.winrec_ev_hint": "艇を選んでオッズを入れると、期待値(確率×オッズ)を出します。",
   "label.backup_export": "バックアップを書き出す",
   "label.backup_import": "バックアップを読み込む",
   "stale.banner": "データの更新が止まっているようです(最終更新 {time})。表示中の予想・結果は古い可能性があります。",

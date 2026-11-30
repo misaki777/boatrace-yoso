@@ -201,6 +201,21 @@
     "is_baseline": false
    },
    {
+    "name": "model_win",
+    "short_label": "単勝 本命1点",
+    "races": 181,
+    "bets": 181,
+    "roi": 0.852,
+    "roi_ci95": [
+     0.703,
+     0.997
+    ],
+    "hit_rate": 0.525,
+    "max_losing_streak": 6,
+    "max_drawdown_yen": 3220,
+    "is_baseline": false
+   },
+   {
     "name": "baseline_win1",
     "short_label": "1号艇 単勝",
     "races": 181,

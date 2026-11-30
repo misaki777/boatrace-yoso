@@ -197,6 +197,14 @@ def live_details(days: list[dict]) -> dict:
     strategies = [{"name": days[-1]["strategy"]["name"], "short_label": label,
                    **strategy_stats([_row(r["result"]["recommended_outcome"]) for _, r in rows]),
                    "is_baseline": False}]
+    # モデルの本命(1着確率が最も高い艇)の単勝。基準「1号艇 単勝」と同じ形で比べるため(ペルソナ再レビュー 2026-11-30)
+    per = []
+    for _, r in rows:
+        fav = max(r["prediction"]["boats"], key=lambda b: b["p_win"])
+        oc = compute_outcome([{"bet_type": "win", "combination": str(fav["entry"])}],
+                             r["result"]["payouts"], r["result"]["absent_entries"])
+        per.append(_row(oc))
+    strategies.append({"name": "model_win", "short_label": "単勝 本命1点", **strategy_stats(per), "is_baseline": False})
     for name, lab in BASELINES:
         per = []
         for _, r in rows:

@@ -249,6 +249,9 @@ def variant_of(model_id: str) -> str:
 
 def models_files(root: Path = ROOT) -> list[str]:
     files = [root / "models/latest", *(root / "models").glob("*/latest")]
+    # モデルの更新履歴(公開の models.json の元。これが無いと Actions で履歴が空になる)
+    if (root / "models/history.json").exists():
+        files.append(root / "models/history.json")
     for mid in model_ids(root):
         files += (root / "models" / variant_of(mid) / mid).rglob("*")
         files += (root / "reports/eval" / mid).rglob("*")

@@ -140,11 +140,11 @@ def test_live_performance_3a():
     lv = perf["live"]
     assert lv["sample_note"] == "few"
     names = [s["name"] for s in lv["strategies"]]
-    assert names == ["top_k", "baseline_win1", "baseline_tri1_top5"]
+    assert names == ["top_k", "model_win", "baseline_win1", "baseline_tri1_top5"]
     # 1号艇 単勝: 結果のある各レースで1点。手計算(合成データの払戻は win 350 円、1号艇が勝つのは偶数R)
     rows = [r for r in iter_races(day) if r["result"] and r["prediction"]]
     wins = sum(1 for r in rows if r["result"]["order"][0] == 1)
-    b = lv["strategies"][1]
+    b = next(s for s in lv["strategies"] if s["name"] == "baseline_win1")
     assert b["races"] == len(rows) and b["roi"] == round(wins * 350 / (len(rows) * 100), 3)
     assert lv["models"] == [{"model_id": "pre_20261101_test", "from": "2026-11-02", "to": "2026-11-02"},
                             {"model_id": "preview_20261101_test", "from": "2026-11-02", "to": "2026-11-02"}]

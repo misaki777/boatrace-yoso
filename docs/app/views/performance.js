@@ -27,6 +27,19 @@ function liveCard(live) {
       ? html`<span class="delta is-minus">▼ 100%まで あと${Math.abs(diff).toFixed(1)}pt</span>`
       : html`<span class="delta is-plus">▲ 100%超え +${diff.toFixed(1)}pt</span>`;
   }
+  // 基準「1号艇 単勝」との差(ペルソナ再レビュー 2026-11-30)。区間が重ならないときだけ「低い/高い」と言い切る
+  const strategies = Array.isArray(live.strategies) ? live.strategies : [];
+  const own = strategies.find((x) => !x.is_baseline);
+  const base = strategies.find((x) => x.name === 'baseline_win1');
+  let vsBase = '';
+  if (own && base && typeof own.roi === 'number' && typeof base.roi === 'number') {
+    const d = Math.round((own.roi - base.roi) * 1000) / 10;
+    const a = own.roi_ci95;
+    const b = base.roi_ci95;
+    const separated = Array.isArray(a) && Array.isArray(b) && (a[1] < b[0] || b[1] < a[0]);
+    const verdict = separated ? (d < 0 ? '区間が重ならず、基準より低い' : '区間が重ならず、基準より高い') : '差はぶれの範囲(区間が重なる)';
+    vsBase = html`<p class="vsbase"><span class="${cls('delta', d < 0 ? 'is-minus' : 'is-plus')}">基準「${base.short_label}」${fmtPct(base.roi)} との差 ${d > 0 ? '+' : ''}${d.toFixed(1)}pt</span><span class="vsbase__note">${verdict}</span></p>`;
+  }
   const profit = (t.return ?? 0) - (t.stake ?? 0);
   const label = `既定 ${live.strategy_label || strategyLabel(live.strategy)}`;
   return html`<section class="card" aria-label="実運用の回収率">
@@ -35,6 +48,7 @@ function liveCard(live) {
       <span class="${cls('v', roiClass(roi))}">${roi >= 1 ? '▲' : ''}${roi !== null && roi !== undefined ? (roi * 100).toFixed(1) : '—'}<small>%</small></span>
       ${delta}
     </div>
+    ${vsBase}
     <div class="kpi">
       <div><div class="k">的中率(レース)</div><div class="v">${fmtPct(t.hit_rate)}</div></div>
       <div><div class="k">レース数 / 点数</div><div class="v">${fmtNumber(t.races)}R / ${fmtNumber(t.bets)}点</div></div>
@@ -258,6 +272,20 @@ function backtestMonths(bt) {
     <tbody>${months.map((m) => html`<tr class="${cls(m.races < FEW_RACES && 'is-lown')}"><td class="l">${m.month}</td><td>${fmtNumber(m.races)}R</td><td>${ciInline(m.roi, m.roi_ci95)}</td></tr>`)}</tbody></table></div></section>`;
 }
 
+/** 検証の成績が無いとき。今のモデルは最後に全期間で学び直した版なので、学習に使っていない期間が無いことを説明する */
+function noBacktestCard(live, dayModel) {
+  const until = dayModel && dayModel.train_until;
+  const from = live && live.from;
+  return html`<section class="card" aria-label="検証">
+    <div class="card__head"><h2 class="card__title">検証(バックテスト)</h2></div>
+    <p class="card__note" style="padding-top:8px">${until
+      ? `今のモデル(${dayModel.model_id})は、${until} までのデータをすべて学習に使った版です。学習に使っていない過去の期間が残っていないため、検証の成績はありません(学習に使った期間で測ると、実力より良く見えてしまいます)。`
+      : '検証の成績はまだありません。'}</p>
+    ${from ? html`<p class="card__note">学習に使っていない期間の成績は、「${t('label.live')}」タブ(${from}〜)です。</p>` : ''}
+    <a class="linkrow" href="#/models">モデルの更新履歴 <small>候補との比較・切り替えなかった理由</small></a>
+  </section>`;
+}
+
 /** S3 本体(実運用 / 検証 のタブ) */
 export function performanceView({ perf, busy, banners, adoptedStrategy, dayModel, customText, tab = 'live' }) {
   const live = perf.live;
@@ -283,7 +311,7 @@ export function performanceView({ perf, busy, banners, adoptedStrategy, dayModel
     ${calibrationCard(bt.calibration, { title: '較正(検証)', note: bt.period ? `${bt.period.from}〜${bt.period.to}` : '' })}
     ${strategiesCard(bt.strategies, { title: '買い方の比較(検証)', hindsight: true })}
     ${backtestMonths(bt)}
-    ${modelCard(bt, dayModel)}` : html`<section class="card"><p class="card__note" style="padding-top:8px">検証の成績はまだありません。</p></section>`;
+    ${modelCard(bt, dayModel)}` : noBacktestCard(live, dayModel);
   return html`
     ${appbar({ updatedText: `更新 ${fmtUpdated(perf.generated_at, todayJst())}`, busy })}
     ${banners}

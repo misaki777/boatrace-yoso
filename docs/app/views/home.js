@@ -80,7 +80,7 @@ function favBands(day) {
 function tri5Chip(prediction, th) {
   const p = trifectaTop5Prob(prediction);
   if (p === null || p < th) return '';
-  return html`<span class="chip chip--tri5" title="3連単の上位5点のどれかが当たる確率">5点 ${pctInt(p)}%</span>`;
+  return html`<span class="chip chip--tri5" title="3連単の上位5点のどれかが当たる確率(的中率の目安。回収率は上がりません)">5点 ${pctInt(p)}%</span>`;
 }
 
 /** 締切前の1行 */
@@ -255,6 +255,7 @@ function filterRow(display, mode) {
   return html`<div class="filters" role="group" aria-label="絞り込み">
     ${mode === 'deadline' ? chip('kata', '堅いだけ', false) : ''}
     ${mode === 'deadline' ? chip('recommended', '推奨ありだけ', false) : ''}
+    ${mode === 'deadline' ? chip('not1', '本命が1号艇以外', false) : ''}
     ${mode === 'deadline' ? chip('tri5', `3連単5点 ${Math.round(display.tri5_th * 100)}%以上`, false) : ''}
     ${chip('favorites', hasFav ? '★お気に入り' : '★お気に入り(設定で選ぶ)', !hasFav)}
   </div>`;
@@ -267,6 +268,7 @@ function raceFilter(day, display) {
     if (f.favorites && fav.length && !fav.includes(stadium.stadium_number)) return false;
     if (f.kata && !(race.prediction && confidenceLevel(race.prediction.confidence) === 3)) return false;
     if (f.recommended && !(race.prediction && raceRecommendation(race, day).bets.length)) return false;
+    if (f.not1 && !(race.prediction && favoriteBoat(race.prediction) && favoriteBoat(race.prediction).entry !== 1)) return false;
     if (f.tri5 && !(race.prediction && (trifectaTop5Prob(race.prediction) ?? 0) >= display.tri5_th)) return false;
     return true;
   };

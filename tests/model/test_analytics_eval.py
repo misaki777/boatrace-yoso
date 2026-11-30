@@ -61,6 +61,28 @@ def test_model_weakness(live_env, tmp_path_factory):
     assert tech[1]["actual"] == 1.0
     assert w["conditions"]["pre"]["wind"][0]["key"] == "none"
     assert w["calibration_weekly"][0]["races"] == 60
+    # 週ごとの本命の1着率と「ぶれの範囲」: 予測 0.62 × 60R → 半幅 1.96*sqrt(60*0.62*0.38)/60 ≒ 0.1228
+    fw = w["favorite_weekly"][0]
+    assert fw["n"] == 60 and fw["pred_mean"] == pytest.approx(0.62)
+    assert fw["band95"] == pytest.approx([0.62 - 0.1228, 0.62 + 0.1228], abs=1e-3)
+    assert fw["outside"] is False  # 実際 0.667 は帯の中
+    assert w["misses"] == [] and w["misses_threshold"] == 0.7  # 本命の予測は 62% なので 70%以上の外れは無い
+
+
+def test_favorite_misses(live_env):
+    live = ae.load_live("2026-11-01", "2026-11-03", live_env)
+    fav = ae.favorite_table(live)
+    ms = ae.favorite_misses(live, fav, threshold=0.6)
+    assert len(ms) == 20  # 60R 中、本命(1号艇)が負けたのは 20R
+    assert all(m["fav_entry"] == 1 and m["winner"] not in (None, 1) and m["p_fav"] == pytest.approx(0.62) for m in ms)
+    assert ms[0]["race_id"][:8] >= ms[-1]["race_id"][:8]  # 新しい日から
+    assert len(ae.favorite_misses(live, fav, threshold=0.6, limit=5)) == 5
+    # 1着が欠損(pd.NA)のレースは外れに数えない
+    fav2 = fav.copy()
+    fav2["fav_won"] = fav2["fav_won"].astype("boolean")
+    fav2.loc[fav2.index[0], "fav_won"] = pd.NA
+    lost_before = int((~fav["fav_won"].astype(bool)).sum())
+    assert len(ae.favorite_misses(live, fav2, threshold=0.6)) == lost_before - (0 if fav.iloc[0]["fav_won"] else 1)
 
 
 def test_weekly(live_env):

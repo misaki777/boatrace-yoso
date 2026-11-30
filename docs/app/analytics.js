@@ -44,6 +44,7 @@ export function groupStats(rows, keyOf, { reps = BOOT_REPS } = {}) {
   rows.forEach((row) => {
     if (row.status === 'pending') return;
     const key = keyOf(row);
+    if (key === null || key === undefined) return; // その切り口の対象外(例: 単勝だけの切り口で3連単の記録)
     if (!groups.has(key)) groups.set(key, new Map());
     const g = groups.get(key);
     const id = row.bet.race_id;

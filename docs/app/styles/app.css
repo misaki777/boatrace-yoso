@@ -731,3 +731,22 @@ h2.sechead { font-size: var(--fs-s); }
 .winrec__row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .winrec__row .field { flex: 1 1 120px; }
 .winrec__done { margin-top: 8px; }
+
+/* 成績: 基準「1号艇 単勝」との差(見出しの数字の下) */
+.vsbase { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 var(--gutter, 16px) 8px; }
+.vsbase__note { font-size: var(--fs-s, 13px); color: var(--c-text-2); }
+.winrec__p { display: inline-flex; flex-direction: column; line-height: 1.15; }
+.winrec__ev.is-plus { color: var(--c-plus, var(--c-accent-text)); font-weight: 700; }
+.winrec__ev.is-minus { color: var(--c-text-2); }
+.stadiumline .card__body { padding-top: 10px; padding-bottom: 10px; line-height: 1.6; }
+
+/* 分析 > モデル: 週ごとの推移(ぶれの範囲) */
+.trend { width: 100%; height: auto; display: block; }
+.trend .tr-grid { stroke: var(--c-border); stroke-width: 1; }
+.trend .tr-ax { fill: var(--c-text-3, var(--c-text-2)); font-size: 10px; }
+.trend .tr-band { fill: var(--c-surface-2); stroke: var(--c-border); }
+.trend .tr-pred { stroke: var(--c-text-2); stroke-width: 2; }
+.trend .tr-ci { stroke: var(--c-accent); stroke-width: 2; }
+.trend .tr-pt { fill: var(--c-accent); }
+.trend .tr-pt--out { fill: var(--c-hit); }
+.atable tr.is-out td { background: var(--c-hit-weak); }

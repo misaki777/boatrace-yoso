@@ -146,17 +146,26 @@ export function marksView({ st, total, loadedDays, busy }) {
       </div>
       ${fewNote(st.races)}
     </section>
+    ${st.split ? html`<section class="card" aria-label="モデルの本命と同じか違うか">
+      <div class="card__head"><h2 class="card__title">◎がモデルの本命と違うレース</h2><span class="right">腕の差が出るのはここ</span></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th class="l"></th><th>件数</th><th>◎の1着率</th><th>モデルの本命の1着率</th></tr></thead><tbody>
+        ${[['違う', st.split.diff], ['同じ', st.split.same]].map(([label, g]) => html`<tr class="${cls(g.races < FEW && 'is-lown')}"><td class="l">${label}</td><td>${fmtNumber(g.races)}R</td><td>${rate(g.honWin, g.races)}<br><small class="faint">${ci(g.honWin, g.races)}</small></td><td>${rate(g.modelWin, g.races)}<br><small class="faint">${ci(g.modelWin, g.races)}</small></td></tr>`)}
+      </tbody></table></div>
+      <p class="card__note" style="padding-top:8px">同じレースでは、◎とモデルの本命の1着率は必ず同じになります。違うレースで◎の1着率がモデルを上回っていれば、自分の読みが効いています(区間が重なるうちは、ぶれの範囲です)。</p>
+    </section>` : ''}
+    ${st.late ? html`<p class="disclaimer">締切後に付けた・直した印 ${fmtNumber(st.late)}R は、結果を見てからの可能性があるため成績に入れていません。</p>` : ''}
     <p class="disclaimer">${t('notice.simulation')} ${t('notice.local_records')} 集計は読み込んだ日(${fmtNumber(loadedDays)}日分)のレースだけです。</p>
     ${tabbar('performance')}`;
 }
 
 /** S2: 自分の印・メモ */
-export function marksCard({ race, marks, note }) {
+export function marksCard({ race, marks, note, locked = false }) {
   const boats = race.prediction ? race.prediction.boats.map((b) => b.entry) : [1, 2, 3, 4, 5, 6];
   return html`<section class="card" aria-label="自分の印・メモ">
     <div class="card__head"><h2 class="card__title">${t('label.my_marks')}・メモ</h2><span class="minetag">端末内</span><span class="right">この端末にだけ保存</span></div>
     <div class="card__body">
-      ${boats.map((e) => html`<div class="markrow">${boat(e)}<div class="markpick markpick--mine" role="radiogroup" aria-label="${e}号艇の印">${MARK_CHOICES.map((m) => html`<button role="radio" aria-checked="${String(marks[e] === m)}" data-action="set-mark" data-race="${race.race_id}" data-entry="${e}" data-mark="${m}" aria-label="${e}号艇に${m}">${m}</button>`)}</div></div>`)}
+      ${boats.map((e) => html`<div class="markrow">${boat(e)}<div class="markpick markpick--mine" role="radiogroup" aria-label="${e}号艇の印">${MARK_CHOICES.map((m) => html`<button role="radio" aria-checked="${String(marks[e] === m)}" data-action="set-mark" data-race="${race.race_id}" data-entry="${e}" data-mark="${m}" aria-label="${e}号艇に${m}" ${raw(locked ? 'disabled' : '')}>${m}</button>`)}</div></div>`)}
+      ${locked ? html`<p class="card__note">締切後は印を変えられません(成績を公平にするため)。メモは書けます。</p>` : ''}
       <label class="field__label" for="memo-${race.race_id}" style="margin-top:8px">メモ(500文字まで)</label>
       <textarea class="input memo" id="memo-${race.race_id}" maxlength="500" rows="3" data-memo data-race="${race.race_id}">${note}</textarea>
     </div>
